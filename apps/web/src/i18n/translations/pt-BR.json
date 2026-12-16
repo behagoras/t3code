@@ -23661,5 +23661,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Salvar gravações de ditado",
+  "652f76b2c62ca969": "Desativado por padrão. Salva cada gravação transcrita e sua transcrição em speech/recordings no diretório de dados deste ambiente.",
+  "c99392b0960afb50": "fala voz reter manter salvar gravações áudio wav dataset transcrição histórico disco"
 }

@@ -9,7 +9,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { speechPcm16ToFloat32 } from "@t3tools/shared/speech";
+import { encodeSpeechPcm16, speechPcm16ToFloat32 } from "@t3tools/shared/speech";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -44,6 +44,7 @@ import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import * as SpeechRecordingStore from "./SpeechRecordingStore.ts";
 
 const PREPARED_MODEL_IDLE_MS = 5 * 60_000;
 
@@ -221,6 +222,7 @@ const make = Effect.gen(function* () {
   const architecture = yield* HostProcess.Architecture;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const store = yield* SpeechModelStore.SpeechModelStore;
+  const recordings = yield* SpeechRecordingStore.SpeechRecordingStore;
   const cleanupTagger = yield* SpeechCleanupTagger.SpeechCleanupTagger;
   const nativeRuntime = yield* NativeSpeechRuntime;
   const scope = yield* Effect.scope;
@@ -813,13 +815,29 @@ const make = Effect.gen(function* () {
               vocabularyFor(inference).length > 0 ? [] : customWords,
               dictionary,
             );
-            return yield* finalizeTranscript(
+            const finalLanguage = translateToEnglish
+              ? "en"
+              : language === "auto"
+                ? undefined
+                : language;
+            const text = yield* finalizeTranscript(
               correct(result.text),
               options,
-              translateToEnglish ? "en" : language === "auto" ? undefined : language,
+              finalLanguage,
               definition.id,
               customWords,
             );
+            if (settings.speechRetainRecordings) {
+              yield* recordings.save({
+                audio: encoding === "pcm16" ? { s16le: pcmBytes } : pcm,
+                text,
+                provider: "local",
+                mode: "batch",
+                model: definition.id,
+                ...(finalLanguage ? { language: finalLanguage } : {}),
+              });
+            }
+            return text;
           }).pipe(
             Effect.ensuring(
               Effect.sync(() => {
@@ -930,6 +948,15 @@ const make = Effect.gen(function* () {
     };
     // Audio already fed is kept only when a CPU restart is still possible.
     const received: Float32Array[] = [];
+    const retainRecordings = settings.speechRetainRecordings;
+    const retainedPcm16: Uint8Array[] = [];
+    let retainedByteLength = 0;
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        retainedPcm16.length = 0;
+        retainedByteLength = 0;
+      }),
+    );
     let retriedOnCpu = false;
     const shouldRetainForRetry = () =>
       !retriedOnCpu && canRetryOnCpu(settings.speechAcceleration, streamModel);
@@ -986,6 +1013,11 @@ const make = Effect.gen(function* () {
               message: "Speech stream audio limit exceeded.",
             });
           const pcm = decodeSpeechPcm(bytes, wire.audioEncoding);
+          if (retainRecordings && pcm.length > 0) {
+            const chunk = wire.audioEncoding === "pcm16" ? bytes.slice() : encodeSpeechPcm16(pcm);
+            retainedPcm16.push(chunk);
+            retainedByteLength += chunk.byteLength;
+          }
           if (shouldRetainForRetry()) received.push(pcm);
           let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
           try {
@@ -1030,15 +1062,34 @@ const make = Effect.gen(function* () {
         finished = true;
         return correct(text);
       }).pipe(
-        Effect.flatMap((text) =>
-          finalizeTranscript(
-            text,
-            options,
-            translateToEnglish ? "en" : language === "auto" ? undefined : language,
-            definition.id,
-            customWords,
-          ),
-        ),
+        Effect.flatMap((text) => {
+          const finalLanguage = translateToEnglish
+            ? "en"
+            : language === "auto"
+              ? undefined
+              : language;
+          return finalizeTranscript(text, options, finalLanguage, definition.id, customWords).pipe(
+            Effect.tap((finalText) => {
+              if (!retainRecordings || retainedByteLength === 0) return Effect.void;
+              const s16le = new Uint8Array(retainedByteLength);
+              let offset = 0;
+              for (const chunk of retainedPcm16) {
+                s16le.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+              retainedPcm16.length = 0;
+              retainedByteLength = 0;
+              return recordings.save({
+                audio: { s16le },
+                text: finalText,
+                provider: "local",
+                mode: "stream",
+                model: definition.id,
+                ...(finalLanguage ? { language: finalLanguage } : {}),
+              });
+            }),
+          );
+        }),
       ),
     };
   });

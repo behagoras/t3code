@@ -13,6 +13,7 @@ import { DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS } from "@t3tools/contracts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SpeechCleanupTagger from "./cleanup/CleanupTagger.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
+import * as SpeechRecordingStore from "./SpeechRecordingStore.ts";
 import * as SpeechService from "./SpeechService.ts";
 import type { loadNativeSpeechModel } from "./native.ts";
 import { SILERO_VAD } from "./silero.ts";
@@ -23,7 +24,13 @@ const FALLBACK_MODEL_ID = "handy-computer/canary-180m-flash-gguf";
 
 type LoadedNativeModel = Awaited<ReturnType<typeof loadNativeSpeechModel>>;
 
-const makeHarness = (initialModelId = PRIMARY_MODEL_ID) => {
+const makeHarness = (
+  initialModelId = PRIMARY_MODEL_ID,
+  options?: {
+    readonly speechRetainRecordings?: boolean;
+    readonly recordings?: Layer.Layer<SpeechRecordingStore.SpeechRecordingStore>;
+  },
+) => {
   const readyModels = new Set([
     PRIMARY_MODEL_ID,
     MULTILINGUAL_STREAMING_MODEL_ID,
@@ -86,7 +93,15 @@ const makeHarness = (initialModelId = PRIMARY_MODEL_ID) => {
     Layer.provide(nativeRuntime),
     Layer.provide(store),
     Layer.provide(cleanupTagger),
-    Layer.provideMerge(ServerSettings.layerTest({ speechModelId: initialModelId })),
+    Layer.provide(options?.recordings ?? SpeechRecordingStore.layerNoop),
+    Layer.provideMerge(
+      ServerSettings.layerTest({
+        speechModelId: initialModelId,
+        ...(options?.speechRetainRecordings !== undefined
+          ? { speechRetainRecordings: options.speechRetainRecordings }
+          : {}),
+      }),
+    ),
     Layer.provide(NodeServices.layer),
   );
   return { native, loadNative, download, readyModels, layer };
@@ -764,3 +779,86 @@ it.effect("recovers Auto stream finalization on a fresh CPU worker with retained
     expect(cpu.dispose).toHaveBeenCalledOnce();
   }).pipe(Effect.provide(layer));
 });
+
+it.effect(
+  "retains batch and streamed recordings only when speechRetainRecordings is enabled",
+  () => {
+    const saved: Array<
+      Parameters<SpeechRecordingStore.SpeechRecordingStore["Service"]["save"]>[0]
+    > = [];
+    const recordings = Layer.succeed(
+      SpeechRecordingStore.SpeechRecordingStore,
+      SpeechRecordingStore.SpeechRecordingStore.of({
+        save: (input) =>
+          Effect.sync(() => {
+            saved.push(input);
+          }),
+      }),
+    );
+    const { layer } = makeHarness(PRIMARY_MODEL_ID, { recordings });
+    return Effect.gen(function* () {
+      const speech = yield* SpeechService.SpeechService;
+      const settings = yield* ServerSettings.ServerSettingsService;
+
+      // Off by default: neither batch nor streaming retains audio.
+      expect(yield* speech.transcribe(pcm(), DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS)).toBe("hello");
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+        yield* stream.feed(pcm());
+        expect(yield* stream.finish).toBe("hello");
+      }).pipe(Effect.scoped);
+      expect(saved).toEqual([]);
+
+      // Enabled: batch (float32 + pcm16) and finished streams retain audio and metadata; cancelled streams do not.
+      yield* settings.updateSettings({ speechRetainRecordings: true });
+      expect(
+        yield* speech.transcribe(pcm(), {
+          ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
+          speechLanguage: "en",
+        }),
+      ).toBe("hello");
+      const pcm16Chunk = new Uint8Array(new Int16Array([1000, -1000]).buffer);
+      expect(
+        yield* speech.transcribe(pcm16Chunk, DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, "pcm16"),
+      ).toBe("hello");
+      yield* Effect.gen(function* () {
+        const stream = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, {
+          audioEncoding: "pcm16",
+          partialText: false,
+        });
+        yield* stream.feed(pcm16Chunk);
+        yield* stream.feed(pcm16Chunk);
+        expect(yield* stream.finish).toBe("hello");
+      }).pipe(Effect.scoped);
+      yield* Effect.gen(function* () {
+        const cancelled = yield* speech.startStream(DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS);
+        yield* cancelled.feed(pcm());
+      }).pipe(Effect.scoped);
+
+      expect(saved).toHaveLength(3);
+      expect(saved[0]).toMatchObject({
+        text: "hello",
+        provider: "local",
+        mode: "batch",
+        model: PRIMARY_MODEL_ID,
+        language: "en",
+      });
+      expect(saved[1]).toMatchObject({
+        text: "hello",
+        provider: "local",
+        mode: "batch",
+        model: PRIMARY_MODEL_ID,
+        audio: { s16le: pcm16Chunk },
+      });
+      expect(saved[2]).toMatchObject({
+        text: "hello",
+        provider: "local",
+        mode: "stream",
+        model: PRIMARY_MODEL_ID,
+      });
+      expect("s16le" in saved[2]!.audio && saved[2]!.audio.s16le.byteLength).toBe(
+        pcm16Chunk.byteLength * 2,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);

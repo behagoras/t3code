@@ -44,6 +44,7 @@ import { requireSettingsSecret } from "../secrets/settingsSecretValue.ts";
 import { applySpeechAliases, speechRecognitionWords } from "./customWords.ts";
 import { removeSpeechFillerWords } from "./fillerWords.ts";
 import { decodeSpeechPcm, SpeechInvalidAudioError } from "./SpeechService.ts";
+import * as SpeechRecordingStore from "./SpeechRecordingStore.ts";
 import { alignedWords, mp3Duration, type CharacterAlignment } from "./synthesisTimings.ts";
 
 const isSynthesisError = Schema.is(SpeechSynthesisError);
@@ -307,6 +308,7 @@ export const layer = Layer.effect(
   CloudSpeech,
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
+    const recordings = yield* SpeechRecordingStore.SpeechRecordingStore;
     const resolver = yield* SecretResolver.SecretResolver;
     const http = yield* HttpClient.HttpClient;
     const credentials = settings.getSettings.pipe(
@@ -788,7 +790,8 @@ export const layer = Layer.effect(
         model?: string,
         encoding: SpeechAudioEncoding = "float32",
       ) {
-        const source = (yield* credentials)[provider];
+        const currentSettings = yield* settings.getSettings;
+        const source = currentSettings.cloudSpeechCredentials[provider];
         if (!source) return yield* new CloudSpeechError({ provider, reason: "missing-key" });
         if (provider === "openrouter" && (!model || !isModelId(model)))
           return yield* new CloudSpeechError({ provider, reason: "model-unavailable" });
@@ -815,7 +818,8 @@ export const layer = Layer.effect(
           source,
           (reason, cause) => new CloudSpeechError({ provider, reason, cause }),
         );
-        const audio = encodeSpeechWav(wavInput).buffer;
+        const wav = encodeSpeechWav(wavInput);
+        const audio = wav.buffer;
         const request = HttpClientRequest.post(endpoints[provider].url).pipe(
           authorize(provider, key),
           provider === "openrouter"
@@ -851,11 +855,23 @@ export const layer = Layer.effect(
           EnvironmentSpeechTranscriptionResult,
         )(response).pipe(Effect.mapError(unavailable));
         const corrected = applySpeechAliases(text, options.speechCustomWords);
-        return (
+        const finalText = (
           options.speechRemoveFillerWords
             ? removeSpeechFillerWords(corrected, language, options.speechCorrectionWord)
             : corrected
         ).trim();
+        if (currentSettings.speechRetainRecordings) {
+          const cloudModel = provider === "openrouter" ? model : endpoints[provider].model;
+          yield* recordings.save({
+            audio: { wav },
+            text: finalText,
+            provider,
+            mode: "batch",
+            ...(cloudModel ? { model: cloudModel } : {}),
+            ...(language !== "auto" ? { language } : {}),
+          });
+        }
+        return finalText;
       },
       (effect, provider) =>
         effect.pipe(

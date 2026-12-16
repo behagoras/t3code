@@ -11,6 +11,7 @@ import { expect } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as SpeechRecordingStore from "./SpeechRecordingStore.ts";
 import * as OpenRouterSignIn from "./OpenRouterSignIn.ts";
 
 const setup = (respond: (body: Record<string, string>) => Response) => {
@@ -30,6 +31,7 @@ const setup = (respond: (body: Record<string, string>) => Response) => {
   );
   const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
   const cloudLayer = CloudSpeech.layer.pipe(
+    Layer.provide(SpeechRecordingStore.layerNoop),
     Layer.provide(SecretResolverLayer.layer),
     Layer.provide(httpLayer),
     Layer.provideMerge(settingsLayer),

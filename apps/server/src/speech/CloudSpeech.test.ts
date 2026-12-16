@@ -14,6 +14,7 @@ import { expect, vi } from "vite-plus/test";
 import * as SecretResolverLayer from "../secrets/SecretResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
+import * as SpeechRecordingStore from "./SpeechRecordingStore.ts";
 
 // ElevenLabs takes its key in its own header; the others take a bearer token.
 const sentKey = (init: RequestInit | undefined) => {
@@ -36,6 +37,7 @@ it.effect.each(["openai", "xai", "elevenlabs"] as const)(
       const service = yield* CloudSpeech.CloudSpeech.pipe(
         Effect.provide(
           CloudSpeech.layer.pipe(
+            Layer.provide(SpeechRecordingStore.layerNoop),
             Layer.provide(NodeServices.layer),
             Layer.provide(FetchHttpClient.layer),
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
@@ -167,6 +169,7 @@ it.effect.each([
       const service = yield* CloudSpeech.CloudSpeech.pipe(
         Effect.provide(
           CloudSpeech.layer.pipe(
+            Layer.provide(SpeechRecordingStore.layerNoop),
             Layer.provide(NodeServices.layer),
             Layer.provide(FetchHttpClient.layer),
             Layer.provide(ServerSettings.ServerSettingsService.layerTest()),
@@ -203,6 +206,7 @@ it.effect("splits CJK replies into pieces of at most 1,000 characters", () =>
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(SpeechRecordingStore.layerNoop),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -239,6 +243,7 @@ it.effect("uploads to OpenRouter only for a listed exact model, as zero-retentio
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(SpeechRecordingStore.layerNoop),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -300,6 +305,7 @@ it.effect("keeps what the provider said on a failed transcription, for the serve
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(SpeechRecordingStore.layerNoop),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -346,6 +352,7 @@ it.effect("keeps the status-specific reason when the provider's error body stall
     const service = yield* CloudSpeech.CloudSpeech.pipe(
       Effect.provide(
         CloudSpeech.layer.pipe(
+          Layer.provide(SpeechRecordingStore.layerNoop),
           Layer.provide(SecretResolverLayer.layer),
           Layer.provide(NodeCrypto.layerSecureRandom),
           Layer.provide(NodeServices.layer),
@@ -371,4 +378,66 @@ it.effect("keeps the status-specific reason when the provider's error body stall
     expect(error).toMatchObject({ _tag: "CloudSpeechError", reason: "rate-limit" });
     expect(error.cause).toBeDefined();
   }),
+);
+
+it.effect(
+  "retains cloud dictation WAV and metadata only when speechRetainRecordings is enabled",
+  () =>
+    Effect.gen(function* () {
+      const saved: Array<
+        Parameters<SpeechRecordingStore.SpeechRecordingStore["Service"]["save"]>[0]
+      > = [];
+      const recordings = Layer.succeed(
+        SpeechRecordingStore.SpeechRecordingStore,
+        SpeechRecordingStore.SpeechRecordingStore.of({
+          save: (input) =>
+            Effect.sync(() => {
+              saved.push(input);
+            }),
+        }),
+      );
+      const upstream = vi.fn<typeof fetch>(async () => Response.json({ text: "hola mundo" }));
+      const settingsLayer = ServerSettings.ServerSettingsService.layerTest();
+      const { service, settings } = yield* Effect.all({
+        service: CloudSpeech.CloudSpeech,
+        settings: ServerSettings.ServerSettingsService,
+      }).pipe(
+        Effect.provide(
+          CloudSpeech.layer.pipe(
+            Layer.provide(recordings),
+            Layer.provide(SecretResolverLayer.layer),
+            Layer.provide(NodeCrypto.layerSecureRandom),
+            Layer.provide(NodeServices.layer),
+            Layer.provide(FetchHttpClient.layer),
+            Layer.provideMerge(settingsLayer),
+          ),
+        ),
+      );
+      yield* service.setKey("openai", Redacted.make("openai-key"));
+      const audio = new Uint8Array(new Float32Array([0, 0.5]).buffer);
+      const options = { ...DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS, speechLanguage: "es" };
+
+      expect(
+        yield* service
+          .transcribe("openai", audio, options)
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      ).toBe("hola mundo");
+      expect(saved).toEqual([]);
+
+      yield* settings.updateSettings({ speechRetainRecordings: true });
+      expect(
+        yield* service
+          .transcribe("openai", audio, options)
+          .pipe(Effect.provideService(FetchHttpClient.Fetch, upstream)),
+      ).toBe("hola mundo");
+      expect(saved).toHaveLength(1);
+      expect(saved[0]).toMatchObject({
+        text: "hola mundo",
+        provider: "openai",
+        mode: "batch",
+        model: "gpt-transcribe",
+        language: "es",
+      });
+      expect("wav" in saved[0]!.audio && saved[0]!.audio.wav.byteLength).toBe(48);
+    }),
 );

@@ -770,6 +770,15 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("voice speech transcription hesitation um uh cleanup")],
   },
   {
+    id: "speech-retain-recordings",
+    title: msg("Save dictation recordings"),
+    to: "/settings/voice",
+    scope: "environment-defaults",
+    searchTerms: [
+      msg("speech voice retain keep audio recordings wav dataset transcript history disk"),
+    ],
+  },
+  {
     id: "speech-post-processing",
     title: msg("Clean up transcripts"),
     to: "/settings/voice",

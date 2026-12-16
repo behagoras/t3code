@@ -23348,5 +23348,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" ", "via", " ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Save dictation recordings",
+  "652f76b2c62ca969": "Off by default. Saves each transcribed recording and its transcript under speech/recordings in this environment’s data directory.",
+  "c99392b0960afb50": "speech voice retain keep audio recordings wav dataset transcript history disk"
 }
