@@ -117,6 +117,7 @@ import {
   SelectValue,
 } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { ScopedSwitch } from "./ScopedSwitch";
 import { Textarea } from "../ui/textarea";
 import { toastManager } from "../ui/toast";
 import { MicrophoneOrderList } from "./MicrophoneOrderList";
@@ -510,6 +511,35 @@ function DictionaryEditor(props: {
         </ul>
       ) : null}
     </>
+  );
+}
+
+/** Server-side dictation audio retention for dataset or local history use. */
+function RetainRecordingsRow() {
+  const setting = useSearchableSetting();
+  const gt = useGT();
+  const { connectedEnvironments } = useSettingsScope();
+  const retainRecordings = useScopedSettings((settings) => settings.speechRetainRecordings);
+  const updateScopedSettings = useUpdateScopedSettings();
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["speechRetainRecordings"]}
+      {...setting("speech-retain-recordings")}
+      title={gt`Save dictation recordings`}
+      description={gt`Off by default. Saves each transcribed recording and its transcript under speech/recordings in this environment’s data directory.`}
+      control={
+        <ScopedSwitch
+          settingKeys={["speechRetainRecordings"]}
+          aria-label={gt`Save dictation recordings`}
+          disabled={connectedEnvironments.length === 0}
+          checked={retainRecordings}
+          onCheckedChange={(checked) =>
+            updateScopedSettings({ speechRetainRecordings: Boolean(checked) })
+          }
+        />
+      }
+    />
   );
 }
 
@@ -1512,6 +1542,7 @@ export function VoiceSettingsPanel() {
     "dictation-shortcut-mode",
     "speech-silence-filtering",
     "remove-filler-words",
+    "speech-retain-recordings",
     "speech-streaming",
     "speech-hardware",
     "speech-models",
@@ -1948,6 +1979,7 @@ export function VoiceSettingsPanel() {
               }
             />
             {prepared ? <SpeechEngineRows prepared={prepared} catalog={catalog} /> : null}
+            {settingsScope !== null ? <RetainRecordingsRow /> : null}
           </AdvancedGroup>
           {prepared && modelStatus ? (
             <AdvancedGroup title={gt`Models`}>

@@ -23723,5 +23723,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Diktataufnahmen speichern",
+  "652f76b2c62ca969": "Standardmäßig deaktiviert. Speichert jede transkribierte Aufnahme und ihr Transkript unter speech/recordings im Datenverzeichnis dieser Umgebung.",
+  "c99392b0960afb50": "sprache stimme behalten speichern audio aufnahmen wav datensatz transkript verlauf festplatte"
 }

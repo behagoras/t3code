@@ -25353,5 +25353,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" przez ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Zapisuj nagrania dyktowania",
+  "652f76b2c62ca969": "Domyślnie wyłączone. Zapisuje każde transkrybowane nagranie i jego transkrypcję w folderze speech/recordings w katalogu danych tego środowiska.",
+  "c99392b0960afb50": "mowa głos zachowaj zapisz nagrania audio wav zbiór danych transkrypcja historia dysk"
 }

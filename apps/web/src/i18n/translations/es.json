@@ -23652,5 +23652,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" a través de ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Guardar grabaciones de dictado",
+  "652f76b2c62ca969": "Desactivado por defecto. Guarda cada grabación transcrita y su transcripción en speech/recordings dentro del directorio de datos de este entorno.",
+  "c99392b0960afb50": "voz habla retener conservar guardar grabaciones audio wav dataset transcripción historial disco"
 }

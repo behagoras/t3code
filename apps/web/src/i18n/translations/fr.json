@@ -23760,5 +23760,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Enregistrer les dictées audio",
+  "652f76b2c62ca969": "Désactivé par défaut. Enregistre chaque dictée transcrite et sa transcription dans speech/recordings dans le dossier de données de cet environnement.",
+  "c99392b0960afb50": "voix parole conserver garder enregistrer audio enregistrements wav jeu de données transcription historique disque"
 }

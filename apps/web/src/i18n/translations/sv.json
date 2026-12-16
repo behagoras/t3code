@@ -23489,5 +23489,8 @@
   "08af79b31299d04c": [
     { "i": 1, "v": "v" },
     { "t": "span", "i": 2, "c": [" via ", { "i": 3, "v": "v" }] }
-  ]
+  ],
+  "6dd96f74b913f94b": "Spara dikteringsinspelningar",
+  "652f76b2c62ca969": "Av som standard. Sparar varje transkriberad inspelning och dess transkription under speech/recordings i den här miljöns datakatalog.",
+  "c99392b0960afb50": "tal röst behåll spara ljud inspelningar wav dataset transkription historik disk"
 }
